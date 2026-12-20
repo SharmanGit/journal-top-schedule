@@ -178,7 +178,7 @@ fun LoginScreen(
             }
 
             Text(
-                text = "Демо-режим показывает макет всех экранов на тестовых данных. Живой вход подключится после сверки application_key.",
+                text = "Вход работает напрямую через msapi.top-academy.ru. Демо-режим показывает тестовые данные без логина.",
                 color = colors.textMuted,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center

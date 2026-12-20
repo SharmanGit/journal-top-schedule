@@ -28,8 +28,8 @@ android {
         }
     }
 
-    def appVersionName = project.findProperty("appVersionName") ?: "1.0.0"
-    def appVersionCode = (project.findProperty("appVersionCode") ?: "1").toInteger()
+    def appVersionName = project.findProperty("appVersionName") ?: "1.1.0"
+    def appVersionCode = (project.findProperty("appVersionCode") ?: "2").toInteger()
 
     defaultConfig {
         applicationId "ru.topacademy.journal"
