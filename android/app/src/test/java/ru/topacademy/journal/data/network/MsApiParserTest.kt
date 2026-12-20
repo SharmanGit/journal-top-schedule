@@ -64,10 +64,12 @@ class MsApiParserTest {
               {
                 "id": 100,
                 "name_spec": "Kotlin",
+                "theme": "Экран списка задач",
+                "fio_teach": "Винокуров А.А.",
                 "comment": "Сделать экран",
                 "completion_time": "2026-12-25 23:59:00",
-                "filename": "tz.pdf",
-                "file_path": "https://journal.top-academy.ru/tz.pdf",
+                "filename": null,
+                "file_path": "https://journal.top-academy.ru/files/hw_task_1.pdf",
                 "status": 1,
                 "homework_stud": {"id": 1, "mark": 11}
               }
@@ -76,9 +78,11 @@ class MsApiParserTest {
         )
         val items = MsApiParser.parseHomeworkList(arr, fallbackStatus = null)
         assertEquals(1, items.size)
+        assertEquals("Экран списка задач", items[0].title)
+        assertEquals("Винокуров А.А.", items[0].teacherName)
         assertEquals(HomeworkStatus.CHECKED, items[0].status)
         assertEquals(11, items[0].grade)
-        assertEquals("tz.pdf", items[0].attachments.first().name)
+        assertEquals("hw_task_1.pdf", items[0].attachments.first().name)
     }
 
     @Test
@@ -114,10 +118,12 @@ class MsApiParserTest {
             """.trimIndent()
         )
         val pts = JSONObject("""{"totalCount": 18, "studentPosition": 2}""")
-        val summary = MsApiParser.parseGamification(lb, pts, "42", 900, 30, 5)
+        val achieves = JSONArray("""[{"id": 1, "translate_key": "best_student", "is_active": true, "achieve_points": [{}]}]""")
+        val summary = MsApiParser.parseGamification(lb, pts, "42", 900, 30, 5, achieves)
         assertEquals(2, summary.rankInGroup)
         assertEquals(18, summary.groupSize)
         assertEquals(1200, summary.totalPoints)
         assertTrue(summary.leaderboard[1].isCurrentUser)
+        assertEquals("Best student", summary.achievements.first().title)
     }
 }

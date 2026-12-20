@@ -103,6 +103,9 @@ class MsApiJournalClient(
                 .build()
             client.newCall(request).execute().use { response ->
                 val body = response.body?.string().orEmpty()
+                if (response.code == 401) {
+                    return Result.failure(UnauthorizedException())
+                }
                 if (!response.isSuccessful) {
                     return Result.failure(IllegalStateException("API error ${response.code} on $path"))
                 }
@@ -184,22 +187,27 @@ class MsApiJournalClient(
 
     override suspend fun getAttendance(token: String): Result<AttendanceStats> =
         withContext(Dispatchers.IO) {
+            val statJson = authedGet("/dashboard/progress/attendance-statistic", token)
+                .getOrNull()?.let { runCatching { JSONObject(it) }.getOrNull() }
+            val monthPct = statJson?.takeIf { !it.isNull("statMonth") }?.optInt("statMonth")?.coerceIn(0, 100)
+
             val visitsBody = authedGet("/progress/operations/student-visits", token)
             if (visitsBody.isSuccess) {
                 val stats = runCatching { MsApiParser.parseAttendanceFromVisits(JSONArray(visitsBody.getOrThrow())) }
                     .getOrNull()
                 if (stats != null && stats.totalLessons > 0) {
                     cachedAttendancePercent = stats.percent
-                    return@withContext Result.success(stats)
+                    return@withContext Result.success(stats.copy(monthPercent = monthPct))
                 }
             }
-            val statBody = authedGet("/dashboard/progress/attendance-statistic", token)
-                .getOrElse { return@withContext Result.failure(it) }
-            runCatching {
-                val pct = JSONObject(statBody).optInt("statTotal", 100).coerceIn(0, 100)
+            if (statJson != null) {
+                val pct = statJson.optInt("statTotal", 100).coerceIn(0, 100)
                 cachedAttendancePercent = pct
-                AttendanceStats(totalLessons = 100, present = pct, late = 0, absent = 100 - pct)
+                return@withContext Result.success(
+                    AttendanceStats(totalLessons = 100, present = pct, late = 0, absent = 100 - pct, monthPercent = monthPct)
+                )
             }
+            Result.failure(IllegalStateException("Не удалось загрузить посещаемость"))
         }
 
     override suspend fun getGamification(token: String): Result<GamificationSummary> =
@@ -207,6 +215,7 @@ class MsApiJournalClient(
             val leaderBody = authedGet("/dashboard/progress/leader-group", token)
                 .getOrElse { return@withContext Result.failure(it) }
             val pointsBody = authedGet("/dashboard/progress/leader-group-points", token).getOrNull()
+            val achievesBody = authedGet("/profile/statistic/student-achievements", token).getOrNull()
             runCatching {
                 val summary = MsApiParser.parseGamification(
                     leaderboardJson = JSONArray(leaderBody),
@@ -214,11 +223,41 @@ class MsApiJournalClient(
                     currentStudentId = cachedStudentId,
                     topCoins = cachedCoins,
                     diamonds = cachedDiamonds,
-                    achievesCount = cachedAchievesCount
+                    achievesCount = cachedAchievesCount,
+                    achievementsJson = achievesBody?.let { runCatching { JSONArray(it) }.getOrNull() }
                 )
                 cachedRankInGroup = summary.rankInGroup
                 cachedGroupSize = summary.groupSize
                 summary
+            }
+        }
+
+    override suspend fun changeCurrentGroup(token: String, groupId: String): Result<Unit> =
+        withContext(Dispatchers.IO) {
+            val gid = groupId.toIntOrNull()
+                ?: return@withContext Result.failure(IllegalArgumentException("Некорректный id группы"))
+            try {
+                val payload = JSONObject().put("id_tgroups", gid)
+                val request = Request.Builder()
+                    .url("$baseUrl/settings/change-current-group")
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Authorization", "Bearer $token")
+                    .header("Origin", "https://journal.top-academy.ru")
+                    .header("Referer", "https://journal.top-academy.ru/")
+                    .header("User-Agent", USER_AGENT)
+                    .post(payload.toString().toRequestBody(jsonMedia))
+                    .build()
+                client.newCall(request).execute().use { response ->
+                    if (response.code == 401) return@withContext Result.failure(UnauthorizedException())
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            IllegalStateException("Не удалось сменить группу (${response.code})")
+                        )
+                    }
+                    Result.success(Unit)
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
             }
         }
 
@@ -270,6 +309,8 @@ object MsApiParser {
             }
         }
 
+        val photoRaw = json.optString("photo").takeIf { it.isNotBlank() && it != "null" }
+
         return StudentProfile(
             id = json.optInt("student_id", 0).toString(),
             fullName = json.optString("full_name", "Ученик"),
@@ -282,7 +323,8 @@ object MsApiParser {
             topCoins = coins,
             diamonds = diamonds,
             rankInGroup = rankInGroup,
-            groupSize = groupSize
+            groupSize = groupSize,
+            photoUrl = photoRaw
         )
     }
 
@@ -337,20 +379,29 @@ object MsApiParser {
                 else -> HomeworkStatus.ASSIGNED
             }
             val filePath = o.optString("file_path").takeIf { it.isNotBlank() && it != "null" }
-            val fileName = o.optString("filename").takeIf { it.isNotBlank() && it != "null" }
+            val rawFileName = o.optString("filename").takeIf { it.isNotBlank() && it != "null" }
+            val derivedFileName = rawFileName ?: filePath?.let { path ->
+                runCatching {
+                    java.net.URLDecoder.decode(path.substringBefore("?").substringAfterLast("/"), "UTF-8")
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+            }
             val attachments = if (filePath != null) {
-                listOf(HomeworkAttachment(name = fileName ?: "Вложение", url = filePath))
+                listOf(HomeworkAttachment(name = derivedFileName ?: "Файл задания", url = filePath))
             } else {
                 emptyList()
             }
             val teacherComment = o.optJSONObject("homework_comment")?.optString("text_comment")
                 ?.takeIf { it.isNotBlank() && it != "null" }
-            val description = o.optString("comment", "").takeIf { it != "null" }.orEmpty()
+            val theme = o.optString("theme", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val description = o.optString("comment", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
+            val title = theme.ifBlank { description.take(80) }.ifBlank { "Домашнее задание" }
+            val teacher = o.optString("fio_teach", "").takeIf { it.isNotBlank() && it != "null" }
+                ?: o.optString("name_teach", "").takeIf { it.isNotBlank() && it != "null" }.orEmpty()
 
             items += HomeworkItem(
                 id = id,
                 subject = o.optString("name_spec", "Предмет"),
-                title = description.ifBlank { "Домашнее задание" }.take(80),
+                title = title,
                 description = description,
                 assignedDate = o.optString("creation_time", due).take(10),
                 dueDate = due,
@@ -358,7 +409,7 @@ object MsApiParser {
                 grade = mark,
                 maxGrade = 12,
                 teacherComment = teacherComment,
-                teacherName = o.optString("name_teach", ""),
+                teacherName = teacher,
                 attachments = attachments
             )
         }
@@ -426,7 +477,8 @@ object MsApiParser {
         currentStudentId: String?,
         topCoins: Int,
         diamonds: Int,
-        achievesCount: Int
+        achievesCount: Int,
+        achievementsJson: JSONArray? = null
     ): GamificationSummary {
         val entries = mutableListOf<LeaderboardEntry>()
         var myPoints = 0
@@ -449,18 +501,31 @@ object MsApiParser {
             )
         }
         val groupSize = pointsJson?.optInt("totalCount", entries.size) ?: entries.size
-        val achievements = if (achievesCount > 0) {
-            listOf(
-                AchievementItem(
-                    id = "achieves-total",
-                    title = "Получено достижений",
-                    description = "Данные синхронизированы из journal.top-academy.ru",
-                    unlocked = true,
-                    progressText = "$achievesCount шт."
+        val achievements = mutableListOf<AchievementItem>()
+        if (achievementsJson != null && achievementsJson.length() > 0) {
+            for (i in 0 until achievementsJson.length()) {
+                val a = achievementsJson.optJSONObject(i) ?: continue
+                val key = a.optString("translate_key", "ach_${i + 1}")
+                val isActive = a.optBoolean("is_active", false)
+                val pts = a.optJSONArray("achieve_points")
+                val niceTitle = key.replace("_", " ").replace("-", " ")
+                    .replaceFirstChar { it.uppercase() }
+                achievements += AchievementItem(
+                    id = a.optInt("id", i).toString(),
+                    title = niceTitle,
+                    description = if (isActive) "Достижение получено" else "В процессе",
+                    unlocked = isActive,
+                    progressText = if (pts != null && pts.length() > 0) "${pts.length()} ур." else if (isActive) "✓" else "—"
                 )
+            }
+        } else if (achievesCount > 0) {
+            achievements += AchievementItem(
+                id = "achieves-total",
+                title = "Получено достижений",
+                description = "Данные синхронизированы из journal.top-academy.ru",
+                unlocked = true,
+                progressText = "$achievesCount шт."
             )
-        } else {
-            emptyList()
         }
         return GamificationSummary(
             topCoins = topCoins,
@@ -469,7 +534,7 @@ object MsApiParser {
             rankInGroup = myRank,
             groupSize = groupSize,
             leaderboard = entries.sortedBy { it.rank },
-            achievements = achievements
+            achievements = achievements.sortedByDescending { it.unlocked }
         )
     }
 }

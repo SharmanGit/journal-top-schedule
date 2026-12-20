@@ -252,7 +252,7 @@ class MockJournalApiClient : JournalApiClient {
     override suspend fun getAttendance(token: String): Result<AttendanceStats> {
         delay(100)
         return Result.success(
-            AttendanceStats(totalLessons = 48, present = 42, late = 3, absent = 3)
+            AttendanceStats(totalLessons = 48, present = 42, late = 3, absent = 3, monthPercent = 96)
         )
     }
 

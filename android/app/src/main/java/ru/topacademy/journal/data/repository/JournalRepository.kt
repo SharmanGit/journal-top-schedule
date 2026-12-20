@@ -104,6 +104,17 @@ class JournalRepository(context: Context) {
         return activeClient().getGamification(token)
     }
 
+    suspend fun changeCurrentGroup(groupId: String): Result<Unit> {
+        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
+        return activeClient().changeCurrentGroup(token, groupId)
+    }
+
+    fun markSyncedNow() {
+        session.lastSyncMillis = System.currentTimeMillis()
+    }
+
+    fun getLastSyncMillis(): Long = session.lastSyncMillis
+
     suspend fun logout() {
         session.clearSession()
         db.lessonDao().clearAll()

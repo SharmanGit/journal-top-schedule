@@ -1,6 +1,7 @@
 package ru.topacademy.journal
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -9,18 +10,23 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.content.ContextCompat
+import ru.topacademy.journal.domain.model.ThemeMode
 import ru.topacademy.journal.domain.util.AppIntegrityChecker
 import ru.topacademy.journal.ui.MainViewModel
 import ru.topacademy.journal.ui.screens.LoginScreen
 import ru.topacademy.journal.ui.screens.MainScreen
 import ru.topacademy.journal.ui.theme.JournalTheme
+import ru.topacademy.journal.worker.NotificationHelper
 import ru.topacademy.journal.worker.ReminderScheduler
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
+    private val targetTabState = mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +36,8 @@ class MainActivity : ComponentActivity() {
             return
         }
 
+        targetTabState.intValue = intent?.getIntExtra(NotificationHelper.EXTRA_TARGET_TAB, 0) ?: 0
+
         requestNotificationPermissionIfNeeded()
         if (viewModel.uiState.value.isLoggedIn) {
             ReminderScheduler.scheduleAll(this)
@@ -37,6 +45,12 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val state by viewModel.uiState.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            val useDark = when (state.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.DARK -> true
+                ThemeMode.LIGHT -> false
+            }
 
             val calendarPermissionLauncher = rememberLauncherForActivityResult(
                 contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -48,7 +62,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            JournalTheme(isDark = state.isDarkTheme) {
+            JournalTheme(isDark = useDark) {
                 if (!state.isLoggedIn) {
                     LoginScreen(
                         isLoading = state.isLoading,
@@ -59,12 +73,14 @@ class MainActivity : ComponentActivity() {
                 } else {
                     MainScreen(
                         state = state,
+                        initialTab = targetTabState.intValue,
                         onRefresh = { viewModel.refreshAll() },
                         onSelectBranch = { viewModel.setActiveBranch(it) },
                         onSelectDate = { viewModel.selectDate(it) },
                         onShiftWeek = { viewModel.shiftWeek(it) },
                         onToday = { viewModel.goToToday() },
-                        onToggleDarkTheme = { viewModel.toggleDarkTheme(it) },
+                        onSelectThemeMode = { viewModel.setThemeMode(it) },
+                        onSwitchGroup = { viewModel.switchGroup(it) },
                         onToggleHwReminders = { viewModel.toggleHwReminders(it) },
                         onToggleLessonReminders = { viewModel.toggleLessonReminders(it) },
                         onRequestCalendarPermissionAndLoad = {
@@ -95,6 +111,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        targetTabState.intValue = intent.getIntExtra(NotificationHelper.EXTRA_TARGET_TAB, 0)
     }
 
     private fun requestNotificationPermissionIfNeeded() {

@@ -12,6 +12,7 @@ import ru.topacademy.journal.R
 object NotificationHelper {
     const val CHANNEL_HW = "journal_hw_deadlines"
     const val CHANNEL_LESSONS = "journal_upcoming_lessons"
+    const val EXTRA_TARGET_TAB = "extra_target_tab"
 
     fun show(
         context: Context,
@@ -19,7 +20,8 @@ object NotificationHelper {
         channelName: String,
         notificationId: Int,
         title: String,
-        body: String
+        body: String,
+        targetTab: Int = 0
     ) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
@@ -31,6 +33,7 @@ object NotificationHelper {
 
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            putExtra(EXTRA_TARGET_TAB, targetTab)
         }
         val pi = PendingIntent.getActivity(
             context,

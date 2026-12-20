@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import ru.topacademy.journal.BuildConfig
 import ru.topacademy.journal.data.calendar.DeviceCalendarSyncManager
 import ru.topacademy.journal.data.network.JournalSessionManager
+import ru.topacademy.journal.data.network.UnauthorizedException
 import ru.topacademy.journal.data.repository.JournalRepository
 import ru.topacademy.journal.domain.model.AppUpdateInfo
 import ru.topacademy.journal.domain.model.AttendanceStats
@@ -21,6 +22,7 @@ import ru.topacademy.journal.domain.model.HomeworkItem
 import ru.topacademy.journal.domain.model.LessonStatus
 import ru.topacademy.journal.domain.model.StudentLesson
 import ru.topacademy.journal.domain.model.StudentProfile
+import ru.topacademy.journal.domain.model.ThemeMode
 import ru.topacademy.journal.domain.util.AppUpdateChecker
 import ru.topacademy.journal.domain.util.LessonStateCalculator
 import ru.topacademy.journal.widget.ScheduleWidgetUpdater
@@ -37,6 +39,9 @@ data class MainUiState(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val isDarkTheme: Boolean = true,
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    val isOffline: Boolean = false,
+    val lastSyncMillis: Long = 0L,
     val hwRemindersEnabled: Boolean = true,
     val lessonRemindersEnabled: Boolean = true,
     val calendarSyncEnabled: Boolean = false,
@@ -68,6 +73,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isLoggedIn = session.isLoggedIn,
             isDemoMode = session.isDemoMode,
             isDarkTheme = session.isDarkTheme,
+            themeMode = session.themeMode,
+            lastSyncMillis = session.lastSyncMillis,
             hwRemindersEnabled = session.hwRemindersEnabled,
             lessonRemindersEnabled = session.lessonRemindersEnabled,
             calendarSyncEnabled = session.calendarSyncEnabled,
@@ -140,21 +147,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshAll() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true, errorMessage = null) }
-            val profile = repo.getProfile().getOrNull()
-            val hw = repo.getHomework().getOrDefault(_uiState.value.homework)
-            val grades = repo.getGrades().getOrDefault(_uiState.value.grades)
-            val attendance = repo.getAttendance().getOrNull() ?: _uiState.value.attendance
-            val gamification = repo.getGamification().getOrNull() ?: _uiState.value.gamification
+            val profileRes = repo.getProfile()
+            val gradesRes = repo.getGrades()
+            val hwRes = repo.getHomework()
+            val attRes = repo.getAttendance()
+            val gamRes = repo.getGamification()
             val weekStart = _uiState.value.selectedWeekStart
-            val lessons = repo.getSchedule(
+            val lessonsRes = repo.getSchedule(
                 weekStart.format(dateFmt),
-                weekStart.plusDays(6).format(dateFmt)
-            ).getOrDefault(_uiState.value.lessons)
+                weekStart.plusDays(13).format(dateFmt)
+            )
+
+            val anyUnauthorized = listOf(profileRes, gradesRes, hwRes, attRes, gamRes, lessonsRes)
+                .any { it.exceptionOrNull() is UnauthorizedException }
+            if (anyUnauthorized) {
+                repo.logout()
+                ReminderScheduler.cancelAll(context)
+                _uiState.update {
+                    MainUiState(
+                        themeMode = session.themeMode,
+                        isDarkTheme = session.isDarkTheme,
+                        errorMessage = "Сессия истекла. Войдите снова."
+                    )
+                }
+                return@launch
+            }
+
+            val profile = profileRes.getOrNull()
+            val hw = hwRes.getOrDefault(_uiState.value.homework)
+            val grades = gradesRes.getOrDefault(_uiState.value.grades)
+            val attendance = attRes.getOrNull() ?: _uiState.value.attendance
+            val gamification = gamRes.getOrNull() ?: _uiState.value.gamification
+            val lessons = lessonsRes.getOrDefault(_uiState.value.lessons)
             val statuses = LessonStateCalculator.computeStatuses(lessons)
+            val onlineOk = profileRes.isSuccess || gradesRes.isSuccess || lessonsRes.isSuccess
+            if (onlineOk) repo.markSyncedNow()
 
             _uiState.update {
                 it.copy(
                     isRefreshing = false,
+                    isOffline = !onlineOk,
+                    lastSyncMillis = repo.getLastSyncMillis(),
                     profile = profile ?: it.profile,
                     lessons = lessons,
                     lessonStatuses = statuses,
@@ -167,6 +200,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ScheduleWidgetUpdater.refresh(context)
             if (_uiState.value.calendarSyncEnabled && _uiState.value.selectedCalendarId > 0L) {
                 calendarSync.syncLessons(_uiState.value.selectedCalendarId, lessons)
+            }
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        session.themeMode = mode
+        _uiState.update { it.copy(themeMode = mode, isDarkTheme = mode != ThemeMode.LIGHT) }
+    }
+
+    fun switchGroup(groupId: String) {
+        viewModelScope.launch {
+            val res = repo.changeCurrentGroup(groupId)
+            if (res.isSuccess) {
+                _uiState.update { it.copy(statusToast = "Группа переключена") }
+                refreshAll()
+            } else {
+                _uiState.update {
+                    it.copy(statusToast = res.exceptionOrNull()?.message ?: "Не удалось сменить группу")
+                }
             }
         }
     }
@@ -195,7 +247,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update { it.copy(isRefreshing = true) }
             val lessons = repo.getSchedule(
                 weekStart.format(dateFmt),
-                weekStart.plusDays(6).format(dateFmt)
+                weekStart.plusDays(13).format(dateFmt)
             ).getOrDefault(emptyList())
             val statuses = LessonStateCalculator.computeStatuses(lessons)
             _uiState.update {

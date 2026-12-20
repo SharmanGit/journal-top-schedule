@@ -7,6 +7,12 @@ data class BranchInfo(
     val timeZoneId: String = "Europe/Moscow"
 )
 
+enum class ThemeMode {
+    SYSTEM,
+    DARK,
+    LIGHT
+}
+
 data class StudentProfile(
     val id: String,
     val fullName: String,
@@ -19,7 +25,8 @@ data class StudentProfile(
     val topCoins: Int,
     val diamonds: Int,
     val rankInGroup: Int,
-    val groupSize: Int
+    val groupSize: Int,
+    val photoUrl: String? = null
 )
 
 enum class LessonStatus {
@@ -90,7 +97,8 @@ data class AttendanceStats(
     val totalLessons: Int,
     val present: Int,
     val late: Int,
-    val absent: Int
+    val absent: Int,
+    val monthPercent: Int? = null
 ) {
     val percent: Int
         get() = if (totalLessons == 0) 100 else ((present + late) * 100) / totalLessons

@@ -10,19 +10,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Grade
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.NavigationBar
@@ -31,6 +33,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,22 +51,31 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.topacademy.journal.domain.model.HomeworkStatus
+import ru.topacademy.journal.domain.model.ThemeMode
 import ru.topacademy.journal.ui.MainUiState
+import ru.topacademy.journal.ui.theme.AmberBg
+import ru.topacademy.journal.ui.theme.AmberPrimary
 import ru.topacademy.journal.ui.theme.BlueAccent
 import ru.topacademy.journal.ui.theme.BlueBg
 import ru.topacademy.journal.ui.theme.LocalJournalColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private data class NavTab(val label: String, val icon: ImageVector)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     state: MainUiState,
+    initialTab: Int = 0,
     onRefresh: () -> Unit,
     onSelectBranch: (String) -> Unit,
     onSelectDate: (java.time.LocalDate) -> Unit,
     onShiftWeek: (Long) -> Unit,
     onToday: () -> Unit,
-    onToggleDarkTheme: (Boolean) -> Unit,
+    onSelectThemeMode: (ThemeMode) -> Unit,
+    onSwitchGroup: (String) -> Unit,
     onToggleHwReminders: (Boolean) -> Unit,
     onToggleLessonReminders: (Boolean) -> Unit,
     onRequestCalendarPermissionAndLoad: () -> Unit,
@@ -74,7 +86,7 @@ fun MainScreen(
 ) {
     val colors = LocalJournalColors.current
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
     var showProfile by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -94,6 +106,11 @@ fun MainScreen(
         NavTab("Оценки", Icons.Rounded.Grade),
         NavTab("Рейтинг", Icons.Rounded.EmojiEvents)
     )
+
+    val lastSyncLabel = remember(state.lastSyncMillis) {
+        if (state.lastSyncMillis <= 0L) null
+        else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(state.lastSyncMillis))
+    }
 
     Scaffold(
         containerColor = colors.bg,
@@ -120,8 +137,9 @@ fun MainScreen(
                             fontWeight = FontWeight.Bold,
                             maxLines = 1
                         )
+                        val subtitleBase = state.profile?.let { "${it.groupName} • ${it.fullName}" } ?: "Ученик"
                         Text(
-                            text = state.profile?.let { "${it.groupName} • ${it.fullName}" } ?: "Ученик",
+                            text = if (lastSyncLabel != null) "$subtitleBase • обн. $lastSyncLabel" else subtitleBase,
                             color = colors.textSecondary,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -145,6 +163,27 @@ fun MainScreen(
                         IconButton(onClick = { showProfile = true }) {
                             Icon(Icons.Rounded.AccountCircle, contentDescription = "Профиль", tint = colors.textPrimary)
                         }
+                    }
+                }
+
+                if (state.isOffline) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(AmberBg)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.CloudOff, contentDescription = null, tint = AmberPrimary, modifier = Modifier.size(15.dp))
+                        Text(
+                            text = "Офлайн-режим • показаны сохранённые данные",
+                            color = AmberPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
                     }
                 }
 
@@ -190,7 +229,9 @@ fun MainScreen(
             }
         }
     ) { padding ->
-        Box(
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onRefresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -203,10 +244,12 @@ fun MainScreen(
                     selectedDate = state.selectedDate,
                     lessons = state.lessons,
                     statuses = state.lessonStatuses,
+                    homework = state.homework,
                     onSelectBranch = onSelectBranch,
                     onSelectDate = onSelectDate,
                     onShiftWeek = onShiftWeek,
-                    onToday = onToday
+                    onToday = onToday,
+                    onOpenHomework = { selectedTab = 1 }
                 )
                 1 -> HomeworkScreen(items = state.homework)
                 2 -> GradesScreen(
@@ -227,7 +270,8 @@ fun MainScreen(
         ProfileSheet(
             state = state,
             onDismiss = { showProfile = false },
-            onToggleDarkTheme = onToggleDarkTheme,
+            onSelectThemeMode = onSelectThemeMode,
+            onSwitchGroup = onSwitchGroup,
             onToggleHwReminders = onToggleHwReminders,
             onToggleLessonReminders = onToggleLessonReminders,
             onRequestCalendarPermissionAndLoad = onRequestCalendarPermissionAndLoad,

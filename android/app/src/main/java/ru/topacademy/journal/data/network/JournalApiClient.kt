@@ -7,6 +7,8 @@ import ru.topacademy.journal.domain.model.HomeworkItem
 import ru.topacademy.journal.domain.model.StudentLesson
 import ru.topacademy.journal.domain.model.StudentProfile
 
+class UnauthorizedException(message: String = "Сессия истекла. Войдите снова.") : Exception(message)
+
 data class AuthResult(
     val accessToken: String,
     val refreshToken: String? = null,
@@ -21,4 +23,5 @@ interface JournalApiClient {
     suspend fun getGrades(token: String): Result<List<GradeRecord>>
     suspend fun getAttendance(token: String): Result<AttendanceStats>
     suspend fun getGamification(token: String): Result<GamificationSummary>
+    suspend fun changeCurrentGroup(token: String, groupId: String): Result<Unit> = Result.success(Unit)
 }

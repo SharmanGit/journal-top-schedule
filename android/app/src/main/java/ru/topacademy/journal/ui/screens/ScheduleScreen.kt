@@ -23,8 +23,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Videocam
@@ -35,6 +37,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.topacademy.journal.domain.model.BranchInfo
+import ru.topacademy.journal.domain.model.HomeworkItem
+import ru.topacademy.journal.domain.model.HomeworkStatus
 import ru.topacademy.journal.domain.model.LessonStatus
 import ru.topacademy.journal.domain.model.StudentLesson
 import ru.topacademy.journal.ui.theme.ActiveGreen
@@ -53,10 +61,18 @@ import ru.topacademy.journal.ui.theme.AmberPrimary
 import ru.topacademy.journal.ui.theme.BlueAccent
 import ru.topacademy.journal.ui.theme.BlueBg
 import ru.topacademy.journal.ui.theme.LocalJournalColors
+import ru.topacademy.journal.ui.theme.RedAlert
+import ru.topacademy.journal.ui.theme.RedAlertBg
 import ru.topacademy.journal.ui.theme.VioletAccent
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
+
+private enum class ScheduleViewMode(val label: String) {
+    LIST("Список"),
+    WEEK("Неделя")
+}
 
 @Composable
 fun ScheduleScreen(
@@ -66,32 +82,70 @@ fun ScheduleScreen(
     selectedDate: LocalDate,
     lessons: List<StudentLesson>,
     statuses: Map<String, LessonStatus>,
+    homework: List<HomeworkItem> = emptyList(),
     onSelectBranch: (String) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onShiftWeek: (Long) -> Unit,
-    onToday: () -> Unit
+    onToday: () -> Unit,
+    onOpenHomework: () -> Unit = {}
 ) {
     val colors = LocalJournalColors.current
     val isoFmt = DateTimeFormatter.ISO_LOCAL_DATE
     val monthFmt = DateTimeFormatter.ofPattern("LLLL yyyy", Locale("ru"))
+    val groupHeaderFmt = DateTimeFormatter.ofPattern("EE, d MMMM", Locale("ru"))
     val selectedDateStr = selectedDate.format(isoFmt)
+    val today = LocalDate.now()
 
-    val dayLessons = lessons
-        .filter { it.date == selectedDateStr }
+    val branchFilteredLessons = lessons
         .filter { activeBranchId == "all" || it.branchId == activeBranchId }
-        .sortedBy { it.startTime }
+        .sortedWith(compareBy({ it.date }, { it.startTime }))
 
+    val weekEnd = selectedWeekStart.plusDays(6)
+    val activeDaysThisWeek = branchFilteredLessons
+        .mapNotNull { runCatching { LocalDate.parse(it.date, isoFmt) }.getOrNull() }
+        .filter { !it.isBefore(selectedWeekStart) && !it.isAfter(weekEnd) }
+        .distinct()
+        .size
+
+    // Auto-select compact List mode when the student has <= 3 lesson days per week.
+    var userSelectedMode by remember { mutableStateOf<ScheduleViewMode?>(null) }
+    val mode = userSelectedMode ?: if (activeDaysThisWeek in 1..3) {
+        ScheduleViewMode.LIST
+    } else {
+        ScheduleViewMode.WEEK
+    }
+
+    val pendingHomework = homework
+        .filter { it.status == HomeworkStatus.ASSIGNED || it.status == HomeworkStatus.OVERDUE }
+        .sortedBy { it.dueDate }
+
+    val dayLessons = branchFilteredLessons.filter { it.date == selectedDateStr }
     val dayNames = listOf("ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС")
 
+    val nextUpcomingLesson = branchFilteredLessons.firstOrNull { lesson ->
+        val d = runCatching { LocalDate.parse(lesson.date, isoFmt) }.getOrNull() ?: return@firstOrNull false
+        val st = statuses[lesson.id]
+        (!d.isBefore(today) && st != LessonStatus.DONE) || d.isAfter(selectedDate)
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
-        if (branches.size > 1) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+        // View mode switcher + branch filter
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ScheduleViewMode.entries.forEach { entry ->
+                FilterChip(
+                    selected = mode == entry,
+                    onClick = { userSelectedMode = entry },
+                    label = { Text(entry.label, fontSize = 12.sp) }
+                )
+            }
+            if (branches.size > 1) {
                 FilterChip(
                     selected = activeBranchId == "all",
                     onClick = { onSelectBranch("all") },
@@ -111,7 +165,7 @@ fun ScheduleScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = 12.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -130,93 +184,259 @@ fun ScheduleScreen(
             }
         }
 
-        // Day ribbon
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val today = LocalDate.now()
-            for (i in 0..6) {
-                val day = selectedWeekStart.plusDays(i.toLong())
-                val isSelected = day == selectedDate
-                val isToday = day == today
-                val hasLessons = lessons.any {
-                    it.date == day.format(isoFmt) &&
-                        (activeBranchId == "all" || it.branchId == activeBranchId)
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (isSelected) BlueAccent else colors.card)
-                        .border(
-                            width = 1.dp,
-                            color = when {
-                                isSelected -> BlueAccent
-                                isToday -> AmberPrimary
-                                else -> colors.border
-                            },
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable { onSelectDate(day) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = dayNames[i],
-                        fontSize = 10.sp,
-                        color = if (isSelected) Color.White.copy(alpha = 0.85f) else colors.textMuted
-                    )
-                    Text(
-                        text = day.dayOfMonth.toString(),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isSelected) Color.White else colors.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                when {
-                                    !hasLessons -> Color.Transparent
-                                    isSelected -> Color.White
-                                    else -> ActiveGreen
-                                }
-                            )
-                    )
-                }
-            }
-        }
-
-        // Lessons list
-        if (dayLessons.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "На этот день пар нет — можно отдохнуть или закрыть ДЗ",
-                    color = colors.textSecondary,
-                    fontSize = 14.sp
-                )
-            }
-        } else {
+        if (mode == ScheduleViewMode.LIST) {
+            val grouped = branchFilteredLessons.groupBy { it.date }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(dayLessons, key = { it.id }) { lesson ->
-                    LessonCard(
-                        lesson = lesson,
-                        status = statuses[lesson.id] ?: LessonStatus.UPCOMING
-                    )
+                if (pendingHomework.isNotEmpty()) {
+                    item(key = "hw_summary") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(BlueBg)
+                                .border(1.dp, BlueAccent.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                                .clickable(onClick = onOpenHomework)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Assignment, contentDescription = null, tint = BlueAccent, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Не сдано ДЗ: ${pendingHomework.size}",
+                                    color = colors.textPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Text("Открыть", color = BlueAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                if (grouped.isEmpty()) {
+                    item(key = "empty_list") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 48.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "На ближайшие 2 недели занятий нет",
+                                color = colors.textSecondary,
+                                fontSize = 14.sp
+                            )
+                        }
+                    }
+                } else {
+                    grouped.forEach { (dateStr, dateLessons) ->
+                        val parsedDate = runCatching { LocalDate.parse(dateStr, isoFmt) }.getOrNull()
+                        val headerText = if (parsedDate != null) {
+                            val formatted = parsedDate.format(groupHeaderFmt).replaceFirstChar { it.uppercase() }
+                            when (parsedDate) {
+                                today -> "Сегодня • $formatted"
+                                today.plusDays(1) -> "Завтра • $formatted"
+                                else -> formatted
+                            }
+                        } else {
+                            dateStr
+                        }
+                        item(key = "hdr_$dateStr") {
+                            Text(
+                                text = headerText,
+                                color = if (parsedDate == today) BlueAccent else colors.textSecondary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
+                        items(dateLessons, key = { it.id }) { lesson ->
+                            LessonCard(
+                                lesson = lesson,
+                                status = statuses[lesson.id] ?: LessonStatus.UPCOMING
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            // Day ribbon
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                for (i in 0..6) {
+                    val day = selectedWeekStart.plusDays(i.toLong())
+                    val isSelected = day == selectedDate
+                    val isToday = day == today
+                    val hasLessons = branchFilteredLessons.any { it.date == day.format(isoFmt) }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSelected) BlueAccent else colors.card)
+                            .border(
+                                width = 1.dp,
+                                color = when {
+                                    isSelected -> BlueAccent
+                                    isToday -> AmberPrimary
+                                    else -> colors.border
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { onSelectDate(day) }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = dayNames[i],
+                            fontSize = 10.sp,
+                            color = if (isSelected) Color.White.copy(alpha = 0.85f) else colors.textMuted
+                        )
+                        Text(
+                            text = day.dayOfMonth.toString(),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isSelected) Color.White else colors.textPrimary
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    when {
+                                        !hasLessons -> Color.Transparent
+                                        isSelected -> Color.White
+                                        else -> ActiveGreen
+                                    }
+                                )
+                        )
+                    }
+                }
+            }
+
+            if (dayLessons.isEmpty()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item {
+                        Text(
+                            text = "На этот день занятий нет",
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(vertical = 4.dp)
+                        )
+                    }
+                    if (nextUpcomingLesson != null) {
+                        val nextDate = runCatching { LocalDate.parse(nextUpcomingLesson.date, isoFmt) }.getOrNull()
+                        val daysUntil = nextDate?.let { ChronoUnit.DAYS.between(today, it) }
+                        val relLabel = when (daysUntil) {
+                            0L -> "Сегодня"
+                            1L -> "Завтра"
+                            null -> nextUpcomingLesson.date
+                            else -> if (daysUntil > 0) "Через $daysUntil дн." else nextUpcomingLesson.date
+                        }
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(BlueBg)
+                                    .border(1.dp, BlueAccent.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                    .clickable {
+                                        nextDate?.let(onSelectDate)
+                                    }
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.Event, contentDescription = null, tint = BlueAccent, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Ближайшее занятие • $relLabel",
+                                        color = BlueAccent,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = nextUpcomingLesson.subject,
+                                    color = colors.textPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = "${nextUpcomingLesson.date} • ${nextUpcomingLesson.startTime}–${nextUpcomingLesson.endTime} • ${nextUpcomingLesson.room}",
+                                    color = colors.textSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                    }
+
+                    if (pendingHomework.isNotEmpty()) {
+                        item {
+                            Text(
+                                text = "Что нужно сделать до следующей пары",
+                                color = colors.textPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 6.dp)
+                            )
+                        }
+                        items(pendingHomework.take(2), key = { "empty_hw_${it.id}" }) { hw ->
+                            val isOverdue = hw.status == HomeworkStatus.OVERDUE
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(colors.card)
+                                    .border(1.dp, if (isOverdue) RedAlert else colors.border, RoundedCornerShape(14.dp))
+                                    .clickable(onClick = onOpenHomework)
+                                    .padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(hw.subject, color = colors.textSecondary, fontSize = 12.sp)
+                                    MiniPill(
+                                        text = if (isOverdue) "Просрочено" else "Не сдано",
+                                        bg = if (isOverdue) RedAlertBg else BlueBg,
+                                        fg = if (isOverdue) RedAlert else BlueAccent
+                                    )
+                                }
+                                Text(hw.title, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                                Text("Срок сдачи: ${hw.dueDate}", color = colors.textMuted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(dayLessons, key = { it.id }) { lesson ->
+                        LessonCard(
+                            lesson = lesson,
+                            status = statuses[lesson.id] ?: LessonStatus.UPCOMING
+                        )
+                    }
                 }
             }
         }
@@ -298,7 +518,6 @@ private fun LessonCard(lesson: StudentLesson, status: LessonStatus) {
             }
         }
 
-        // Chips for grades / attendance
         if (lesson.classworkGrade != null || lesson.homeworkGrade != null || lesson.attendanceMark != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 lesson.attendanceMark?.let { mark ->

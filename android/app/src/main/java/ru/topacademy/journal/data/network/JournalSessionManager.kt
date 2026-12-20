@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import ru.topacademy.journal.domain.model.ThemeMode
 
 class JournalSessionManager(context: Context) {
 
@@ -35,6 +36,26 @@ class JournalSessionManager(context: Context) {
     var isDarkTheme: Boolean
         get() = prefs.getBoolean(KEY_DARK_THEME, true)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
+
+    var themeMode: ThemeMode
+        get() {
+            val raw = prefs.getString(KEY_THEME_MODE, null)
+            return if (raw != null) {
+                runCatching { ThemeMode.valueOf(raw) }.getOrDefault(ThemeMode.DARK)
+            } else {
+                if (isDarkTheme) ThemeMode.DARK else ThemeMode.LIGHT
+            }
+        }
+        set(value) {
+            prefs.edit()
+                .putString(KEY_THEME_MODE, value.name)
+                .putBoolean(KEY_DARK_THEME, value != ThemeMode.LIGHT)
+                .apply()
+        }
+
+    var lastSyncMillis: Long
+        get() = prefs.getLong(KEY_LAST_SYNC_MILLIS, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_SYNC_MILLIS, value).apply()
 
     var hwRemindersEnabled: Boolean
         get() = prefs.getBoolean(KEY_HW_REMINDERS, true)
@@ -72,6 +93,8 @@ class JournalSessionManager(context: Context) {
         private const val KEY_USERNAME = "username"
         private const val KEY_DEMO_MODE = "demo_mode"
         private const val KEY_DARK_THEME = "dark_theme"
+        private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_LAST_SYNC_MILLIS = "last_sync_millis"
         private const val KEY_HW_REMINDERS = "hw_reminders"
         private const val KEY_LESSON_REMINDERS = "lesson_reminders"
         private const val KEY_CALENDAR_SYNC = "calendar_sync"

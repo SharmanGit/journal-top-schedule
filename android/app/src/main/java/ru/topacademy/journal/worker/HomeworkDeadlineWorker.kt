@@ -32,7 +32,8 @@ class HomeworkDeadlineWorker(
                 channelName = "Дедлайны ДЗ",
                 notificationId = hw.id.hashCode(),
                 title = "Скоро дедлайн ДЗ ($whenText)",
-                body = "${hw.subject}: ${hw.title}"
+                body = "${hw.subject}: ${hw.title}",
+                targetTab = 1
             )
         }
         return Result.success()
