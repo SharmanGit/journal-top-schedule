@@ -23,7 +23,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -52,8 +51,7 @@ import ru.topacademy.journal.ui.theme.RedAlertBg
 fun LoginScreen(
     isLoading: Boolean,
     errorMessage: String?,
-    onLoginLive: (String, String) -> Unit,
-    onLoginDemo: () -> Unit
+    onLoginLive: (String, String) -> Unit
 ) {
     val colors = LocalJournalColors.current
     var username by remember { mutableStateOf("") }
@@ -168,19 +166,8 @@ fun LoginScreen(
                 }
             }
 
-            OutlinedButton(
-                onClick = onLoginDemo,
-                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                Text("Открыть демо-режим", color = CyanAccent, fontWeight = FontWeight.SemiBold)
-            }
-
             Text(
-                text = "Вход работает напрямую через msapi.top-academy.ru. Демо-режим показывает тестовые данные без логина.",
+                text = "Вход выполняется напрямую через msapi.top-academy.ru.",
                 color = colors.textMuted,
                 fontSize = 11.sp,
                 textAlign = TextAlign.Center

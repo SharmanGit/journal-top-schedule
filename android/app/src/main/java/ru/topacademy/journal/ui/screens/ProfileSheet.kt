@@ -91,9 +91,6 @@ fun ProfileSheet(
                             color = colors.textSecondary,
                             fontSize = 12.sp
                         )
-                        if (state.isDemoMode) {
-                            Text("Режим: Демо-данные", color = BlueAccent, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-                        }
                     }
                 }
                 if (profile.branches.size > 1) {

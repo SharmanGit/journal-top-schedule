@@ -8,7 +8,6 @@ import ru.topacademy.journal.data.db.JournalDatabase
 import ru.topacademy.journal.data.db.LessonEntity
 import ru.topacademy.journal.data.network.JournalApiClient
 import ru.topacademy.journal.data.network.JournalSessionManager
-import ru.topacademy.journal.data.network.MockJournalApiClient
 import ru.topacademy.journal.data.network.MsApiJournalClient
 import ru.topacademy.journal.domain.model.AttendanceStats
 import ru.topacademy.journal.domain.model.GamificationSummary
@@ -23,23 +22,12 @@ class JournalRepository(context: Context) {
     private val session = JournalSessionManager(context)
     private val db = JournalDatabase.getInstance(context)
     private val gson = Gson()
-    private val mockClient = MockJournalApiClient()
     private val liveClient = MsApiJournalClient()
 
-    private fun activeClient(): JournalApiClient =
-        if (session.isDemoMode) mockClient else liveClient
-
-    suspend fun loginDemo(): Result<StudentProfile> {
-        val auth = mockClient.login("demo", "demo").getOrElse { return Result.failure(it) }
-        session.isDemoMode = true
-        session.accessToken = auth.accessToken
-        session.username = "demo"
-        return auth.profile?.let { Result.success(it) } ?: mockClient.getProfile(auth.accessToken)
-    }
+    private fun activeClient(): JournalApiClient = liveClient
 
     suspend fun loginLive(username: String, password: String): Result<StudentProfile> {
         val auth = liveClient.login(username, password).getOrElse { return Result.failure(it) }
-        session.isDemoMode = false
         session.accessToken = auth.accessToken
         session.username = username
         return liveClient.getProfile(auth.accessToken)

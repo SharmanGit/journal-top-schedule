@@ -67,8 +67,7 @@ class MainActivity : ComponentActivity() {
                     LoginScreen(
                         isLoading = state.isLoading,
                         errorMessage = state.errorMessage,
-                        onLoginLive = { user, pass -> viewModel.loginLive(user, pass) },
-                        onLoginDemo = { viewModel.loginDemo() }
+                        onLoginLive = { user, pass -> viewModel.loginLive(user, pass) }
                     )
                 } else {
                     MainScreen(

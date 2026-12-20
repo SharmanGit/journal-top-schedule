@@ -34,7 +34,6 @@ import java.time.temporal.TemporalAdjusters
 
 data class MainUiState(
     val isLoggedIn: Boolean = false,
-    val isDemoMode: Boolean = false,
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
@@ -71,7 +70,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(
         MainUiState(
             isLoggedIn = session.isLoggedIn,
-            isDemoMode = session.isDemoMode,
             isDarkTheme = session.isDarkTheme,
             themeMode = session.themeMode,
             lastSyncMillis = session.lastSyncMillis,
@@ -91,29 +89,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         checkForUpdates(silent = true)
     }
 
-    fun loginDemo() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val result = repo.loginDemo()
-            if (result.isSuccess) {
-                _uiState.update {
-                    it.copy(
-                        isLoggedIn = true,
-                        isDemoMode = true,
-                        isLoading = false,
-                        profile = result.getOrNull()
-                    )
-                }
-                ReminderScheduler.scheduleAll(context)
-                refreshAll()
-            } else {
-                _uiState.update {
-                    it.copy(isLoading = false, errorMessage = result.exceptionOrNull()?.message)
-                }
-            }
-        }
-    }
-
     fun loginLive(username: String, password: String) {
         if (username.isBlank() || password.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Введите логин и пароль") }
@@ -126,7 +101,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update {
                     it.copy(
                         isLoggedIn = true,
-                        isDemoMode = false,
                         isLoading = false,
                         profile = result.getOrNull()
                     )

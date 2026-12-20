@@ -29,10 +29,6 @@ class JournalSessionManager(context: Context) {
         get() = prefs.getString(KEY_USERNAME, null)
         set(value) = prefs.edit().putString(KEY_USERNAME, value).apply()
 
-    var isDemoMode: Boolean
-        get() = prefs.getBoolean(KEY_DEMO_MODE, false)
-        set(value) = prefs.edit().putBoolean(KEY_DEMO_MODE, value).apply()
-
     var isDarkTheme: Boolean
         get() = prefs.getBoolean(KEY_DARK_THEME, true)
         set(value) = prefs.edit().putBoolean(KEY_DARK_THEME, value).apply()
@@ -84,14 +80,12 @@ class JournalSessionManager(context: Context) {
         prefs.edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_USERNAME)
-            .remove(KEY_DEMO_MODE)
             .apply()
     }
 
     companion object {
         private const val KEY_ACCESS_TOKEN = "access_token"
         private const val KEY_USERNAME = "username"
-        private const val KEY_DEMO_MODE = "demo_mode"
         private const val KEY_DARK_THEME = "dark_theme"
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_LAST_SYNC_MILLIS = "last_sync_millis"
