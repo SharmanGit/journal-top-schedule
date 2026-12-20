@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Journal TOP</string>
+    <string name="title_activity_main">Journal TOP</string>
+    <string name="package_name">ru.topacademy.journal</string>
+    <string name="custom_url_scheme">ru.topacademy.journal</string>
+    <string name="widget_timeline_name">Расписание (Journal TOP)</string>
+    <string name="widget_timeline_desc">Таймлайн занятий на день с подсветкой текущей пары</string>
+</resources>
