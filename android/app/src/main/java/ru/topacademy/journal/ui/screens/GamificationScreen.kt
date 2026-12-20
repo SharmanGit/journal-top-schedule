@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.topacademy.journal.domain.model.GamificationSummary
@@ -129,21 +130,36 @@ fun GamificationScreen(summary: GamificationSummary?) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = "#${entry.rank}",
                         color = if (entry.rank <= 3) AmberPrimary else colors.textMuted,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.width(34.dp)
                     )
                     Text(
                         text = entry.studentName + if (entry.isCurrentUser) " (вы)" else "",
                         color = colors.textPrimary,
                         fontSize = 14.sp,
-                        fontWeight = if (entry.isCurrentUser) FontWeight.Bold else FontWeight.Normal
+                        fontWeight = if (entry.isCurrentUser) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
-                Text("${entry.points}", color = colors.textSecondary, fontWeight = FontWeight.SemiBold)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${entry.points}",
+                    color = colors.textSecondary,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
+                )
             }
         }
 

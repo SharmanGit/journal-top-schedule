@@ -53,7 +53,7 @@ import ru.topacademy.journal.ui.theme.RedAlertBg
 
 private enum class HwFilter(val label: String) {
     ALL("Все"),
-    ASSIGNED("Активные"),
+    ASSIGNED("Не сдано"),
     OVERDUE("Просрочено"),
     SUBMITTED("На проверке"),
     CHECKED("Проверено")
@@ -120,7 +120,7 @@ private fun HomeworkCard(item: HomeworkItem) {
     val context = LocalContext.current
 
     val (statusText, bg, fg) = when (item.status) {
-        HomeworkStatus.ASSIGNED -> Triple("Выдано", BlueBg, BlueAccent)
+        HomeworkStatus.ASSIGNED -> Triple("Не сдано", BlueBg, BlueAccent)
         HomeworkStatus.SUBMITTED -> Triple("На проверке", AmberBg, AmberPrimary)
         HomeworkStatus.CHECKED -> Triple("Проверено", ActiveGreenBg, ActiveGreen)
         HomeworkStatus.OVERDUE -> Triple("Просрочено", RedAlertBg, RedAlert)
@@ -166,8 +166,14 @@ private fun HomeworkCard(item: HomeworkItem) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(Icons.Rounded.Schedule, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
+            val dueMeta = buildString {
+                append("Срок сдачи: ").append(item.dueDate)
+                if (item.teacherName.isNotBlank()) {
+                    append(" • ").append(item.teacherName)
+                }
+            }
             Text(
-                text = "Срок сдачи: ${item.dueDate} • ${item.teacherName}",
+                text = dueMeta,
                 color = colors.textMuted,
                 fontSize = 12.sp
             )

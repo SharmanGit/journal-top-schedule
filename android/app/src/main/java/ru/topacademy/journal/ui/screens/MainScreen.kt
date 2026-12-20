@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -42,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ru.topacademy.journal.domain.model.HomeworkStatus
@@ -100,6 +103,7 @@ fun MainScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(colors.header)
+                    .statusBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -108,17 +112,20 @@ fun MainScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = "Journal TOP",
                             color = colors.textPrimary,
                             fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                         Text(
                             text = state.profile?.let { "${it.groupName} • ${it.fullName}" } ?: "Ученик",
                             color = colors.textSecondary,
-                            fontSize = 12.sp
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -168,7 +175,10 @@ fun MainScreen(
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = colors.header) {
+            NavigationBar(
+                containerColor = colors.header,
+                modifier = Modifier.navigationBarsPadding()
+            ) {
                 tabs.forEachIndexed { index, tab ->
                     NavigationBarItem(
                         selected = selectedTab == index,
@@ -200,7 +210,11 @@ fun MainScreen(
                 )
                 1 -> HomeworkScreen(items = state.homework)
                 2 -> GradesScreen(
-                    averageGrade = state.profile?.averageGrade,
+                    averageGrade = if (state.grades.isNotEmpty()) {
+                        state.grades.map { it.value }.average()
+                    } else {
+                        state.profile?.averageGrade
+                    },
                     attendance = state.attendance,
                     grades = state.grades
                 )

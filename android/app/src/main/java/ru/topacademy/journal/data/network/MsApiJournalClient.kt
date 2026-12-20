@@ -19,6 +19,7 @@ import ru.topacademy.journal.domain.model.HomeworkStatus
 import ru.topacademy.journal.domain.model.LeaderboardEntry
 import ru.topacademy.journal.domain.model.StudentLesson
 import ru.topacademy.journal.domain.model.StudentProfile
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 /**
@@ -322,12 +323,17 @@ object MsApiParser {
             val stud = o.optJSONObject("homework_stud")
             val mark = stud?.takeIf { !it.isNull("mark") }?.optInt("mark")
             val rawStatus = if (o.has("status") && !o.isNull("status")) o.optInt("status") else (fallbackStatus ?: 3)
+            val due = o.optString("completion_time").ifBlank { o.optString("overdue_time") }.take(10)
+            val isPastDue = runCatching {
+                due.length == 10 && LocalDate.parse(due).isBefore(LocalDate.now())
+            }.getOrDefault(false)
             val status = when {
                 mark != null && mark > 0 -> HomeworkStatus.CHECKED
                 rawStatus == 1 -> HomeworkStatus.CHECKED
                 rawStatus == 2 -> HomeworkStatus.SUBMITTED
                 rawStatus == 0 -> HomeworkStatus.OVERDUE
                 stud != null -> HomeworkStatus.SUBMITTED
+                isPastDue -> HomeworkStatus.OVERDUE
                 else -> HomeworkStatus.ASSIGNED
             }
             val filePath = o.optString("file_path").takeIf { it.isNotBlank() && it != "null" }
@@ -337,7 +343,6 @@ object MsApiParser {
             } else {
                 emptyList()
             }
-            val due = o.optString("completion_time").ifBlank { o.optString("overdue_time") }.take(10)
             val teacherComment = o.optJSONObject("homework_comment")?.optString("text_comment")
                 ?.takeIf { it.isNotBlank() && it != "null" }
             val description = o.optString("comment", "").takeIf { it != "null" }.orEmpty()
