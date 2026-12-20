@@ -81,8 +81,8 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/release.jks
-            python3 -c 'import os; esc=lambda v: v.replace("\\","\\\\").replace("\n","\\n").replace("\r","\\r").replace("\t","\\t").replace(":","\\:").replace("=","\\="); open("android/keystore.properties","w",encoding="utf-8").write("storeFile=release.jks\nstorePassword="+esc(os.environ["STORE_PASS"])+"\nkeyAlias="+esc(os.environ["KEY_ALIAS"])+"\nkeyPassword="+esc(os.environ["KEY_PASS"])+"\n")'
+            printf '%s' "$KEYSTORE_B64" | tr -d ' \t\r\n' | base64 -d > android/release.jks
+            python3 -c 'import os; esc=lambda v: v.strip().replace("\\","\\\\").replace("\n","\\n").replace("\r","\\r").replace("\t","\\t").replace(":","\\:").replace("=","\\="); open("android/keystore.properties","w",encoding="utf-8").write("storeFile=release.jks\nstorePassword="+esc(os.environ["STORE_PASS"])+"\nkeyAlias="+esc(os.environ["KEY_ALIAS"])+"\nkeyPassword="+esc(os.environ["KEY_PASS"])+"\n")'
             echo "Configured release signing from GitHub Secrets."
           else
             echo "::warning::ANDROID_KEYSTORE_* secrets are not configured; building unsigned release APK."

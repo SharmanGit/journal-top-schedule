@@ -6,8 +6,10 @@ import android.os.Build
 import java.security.MessageDigest
 
 object AppIntegrityChecker {
-    // Populate with release keystore SHA-256 hex (uppercase, no colons) once signing is configured.
-    private val EXPECTED_SIGNING_SHA256: Set<String> = emptySet()
+    // Release keystore SHA-256 hex (uppercase, no colons).
+    private val EXPECTED_SIGNING_SHA256: Set<String> = setOf(
+        "1202D2ABBC0D533DAB3339BC5AF654E29B10103CB25667D59E6709E21A50FF0D"
+    )
 
     fun isSignatureValid(context: Context): Boolean {
         if (EXPECTED_SIGNING_SHA256.isEmpty()) return true
