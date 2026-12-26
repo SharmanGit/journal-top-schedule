@@ -1,10 +1,12 @@
 package ru.topacademy.journal.domain.model
 
+import java.time.ZoneId
+
 data class BranchInfo(
     val id: String,
     val name: String,
     val groupName: String,
-    val timeZoneId: String = "Europe/Moscow"
+    val timeZoneId: String = ZoneId.systemDefault().id
 )
 
 enum class ThemeMode {
@@ -48,7 +50,7 @@ data class StudentLesson(
     val room: String,
     val branchId: String,
     val branchName: String,
-    val timeZoneId: String = "Europe/Moscow",
+    val timeZoneId: String = ZoneId.systemDefault().id,
     val onlineUrl: String? = null,
     val classworkGrade: Int? = null,
     val homeworkGrade: Int? = null,

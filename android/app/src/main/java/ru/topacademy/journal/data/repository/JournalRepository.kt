@@ -3,12 +3,15 @@ package ru.topacademy.journal.data.repository
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ru.topacademy.journal.data.db.HomeworkEntity
 import ru.topacademy.journal.data.db.JournalDatabase
 import ru.topacademy.journal.data.db.LessonEntity
 import ru.topacademy.journal.data.network.JournalApiClient
 import ru.topacademy.journal.data.network.JournalSessionManager
 import ru.topacademy.journal.data.network.MsApiJournalClient
+import ru.topacademy.journal.data.network.UnauthorizedException
 import ru.topacademy.journal.domain.model.AttendanceStats
 import ru.topacademy.journal.domain.model.GamificationSummary
 import ru.topacademy.journal.domain.model.GradeRecord
@@ -29,24 +32,68 @@ class JournalRepository(context: Context) {
     suspend fun loginLive(username: String, password: String): Result<StudentProfile> {
         val auth = liveClient.login(username, password).getOrElse { return Result.failure(it) }
         session.accessToken = auth.accessToken
+        session.refreshToken = auth.refreshToken
         session.username = username
+        session.password = password
         return liveClient.getProfile(auth.accessToken)
     }
 
-    suspend fun getProfile(): Result<StudentProfile> {
-        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
-        return activeClient().getProfile(token)
+    private suspend fun tryRefreshSession(failedToken: String): String? = refreshMutex.withLock {
+        val currentToken = session.accessToken
+        if (!currentToken.isNullOrBlank() && currentToken != failedToken) {
+            return@withLock currentToken
+        }
+
+        val savedRefresh = session.refreshToken
+        if (!savedRefresh.isNullOrBlank()) {
+            val refreshed = activeClient().refreshToken(savedRefresh)
+            if (refreshed.isSuccess) {
+                val auth = refreshed.getOrThrow()
+                session.accessToken = auth.accessToken
+                session.refreshToken = auth.refreshToken ?: savedRefresh
+                return@withLock auth.accessToken
+            }
+        }
+
+        val savedUser = session.username
+        val savedPass = session.password
+        if (!savedUser.isNullOrBlank() && !savedPass.isNullOrBlank()) {
+            val relogin = activeClient().login(savedUser, savedPass)
+            if (relogin.isSuccess) {
+                val auth = relogin.getOrThrow()
+                session.accessToken = auth.accessToken
+                session.refreshToken = auth.refreshToken
+                return@withLock auth.accessToken
+            }
+        }
+
+        null
     }
 
+    private suspend fun <T> withAuthRetry(call: suspend (String) -> Result<T>): Result<T> {
+        val token = session.accessToken ?: return Result.failure(UnauthorizedException())
+        val first = call(token)
+        if (first.exceptionOrNull() !is UnauthorizedException) {
+            return first
+        }
+        val newToken = tryRefreshSession(token) ?: return first
+        return call(newToken)
+    }
+
+    suspend fun getProfile(): Result<StudentProfile> =
+        withAuthRetry { token -> activeClient().getProfile(token) }
+
     suspend fun getSchedule(dateStart: String, dateEnd: String): Result<List<StudentLesson>> {
-        val token = session.accessToken
-        if (token != null) {
-            val remote = activeClient().getSchedule(token, dateStart, dateEnd)
+        if (session.accessToken != null) {
+            val remote = withAuthRetry { token -> activeClient().getSchedule(token, dateStart, dateEnd) }
             if (remote.isSuccess) {
                 val lessons = remote.getOrThrow()
                 db.lessonDao().deleteRange(dateStart, dateEnd)
                 db.lessonDao().upsertAll(lessons.map { it.toEntity() })
                 return Result.success(lessons)
+            }
+            if (remote.exceptionOrNull() is UnauthorizedException) {
+                return remote
             }
         }
         val cached = db.lessonDao().getByDateRange(dateStart, dateEnd).map { it.toDomain() }
@@ -62,14 +109,16 @@ class JournalRepository(context: Context) {
     }
 
     suspend fun getHomework(): Result<List<HomeworkItem>> {
-        val token = session.accessToken
-        if (token != null) {
-            val remote = activeClient().getHomework(token)
+        if (session.accessToken != null) {
+            val remote = withAuthRetry { token -> activeClient().getHomework(token) }
             if (remote.isSuccess) {
                 val items = remote.getOrThrow()
                 db.homeworkDao().clearAll()
                 db.homeworkDao().upsertAll(items.map { it.toEntity(gson) })
                 return Result.success(items)
+            }
+            if (remote.exceptionOrNull() is UnauthorizedException) {
+                return remote
             }
         }
         val cached = db.homeworkDao().getAll().map { it.toDomain(gson) }
@@ -77,24 +126,20 @@ class JournalRepository(context: Context) {
         else Result.failure(IllegalStateException("Нет данных о ДЗ"))
     }
 
-    suspend fun getGrades(): Result<List<GradeRecord>> {
-        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
-        return activeClient().getGrades(token)
-    }
+    suspend fun getGrades(): Result<List<GradeRecord>> =
+        withAuthRetry { token -> activeClient().getGrades(token) }
 
-    suspend fun getAttendance(): Result<AttendanceStats> {
-        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
-        return activeClient().getAttendance(token)
-    }
+    suspend fun getAttendance(): Result<AttendanceStats> =
+        withAuthRetry { token -> activeClient().getAttendance(token) }
 
-    suspend fun getGamification(): Result<GamificationSummary> {
-        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
-        return activeClient().getGamification(token)
-    }
+    suspend fun getGamification(): Result<GamificationSummary> =
+        withAuthRetry { token -> activeClient().getGamification(token) }
 
-    suspend fun changeCurrentGroup(groupId: String): Result<Unit> {
-        val token = session.accessToken ?: return Result.failure(IllegalStateException("Не авторизован"))
-        return activeClient().changeCurrentGroup(token, groupId)
+    suspend fun changeCurrentGroup(groupId: String): Result<Unit> =
+        withAuthRetry { token -> activeClient().changeCurrentGroup(token, groupId) }
+
+    companion object {
+        private val refreshMutex = Mutex()
     }
 
     fun markSyncedNow() {

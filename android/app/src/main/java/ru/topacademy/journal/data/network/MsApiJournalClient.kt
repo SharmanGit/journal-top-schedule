@@ -90,6 +90,41 @@ class MsApiJournalClient(
             }
         }
 
+    override suspend fun refreshToken(refreshToken: String): Result<AuthResult> =
+        withContext(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().put("refresh_token", refreshToken)
+                val request = Request.Builder()
+                    .url("$baseUrl/auth/refresh")
+                    .header("Accept", "application/json, text/plain, */*")
+                    .header("Origin", "https://journal.top-academy.ru")
+                    .header("Referer", "https://journal.top-academy.ru/")
+                    .header("User-Agent", USER_AGENT)
+                    .post(payload.toString().toRequestBody(jsonMedia))
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val body = response.body?.string().orEmpty()
+                    if (!response.isSuccessful) {
+                        return@withContext Result.failure(
+                            UnauthorizedException("Не удалось обновить сессию (${response.code}).")
+                        )
+                    }
+                    val json = JSONObject(body)
+                    val newAccess = json.optString("access_token").ifBlank {
+                        return@withContext Result.failure(
+                            UnauthorizedException("Сервер не вернул новый access_token.")
+                        )
+                    }
+                    val newRefresh = json.optString("refresh_token")
+                        .takeIf { it.isNotBlank() } ?: refreshToken
+                    Result.success(AuthResult(accessToken = newAccess, refreshToken = newRefresh))
+                }
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
     private fun authedGet(path: String, token: String): Result<String> {
         return try {
             val request = Request.Builder()
@@ -417,6 +452,27 @@ object MsApiParser {
     }
 
     fun parseGrades(arr: JSONArray): List<GradeRecord> {
+        val markFields = listOf(
+            "class_work_mark" to "На паре",
+            "home_work_mark" to "ДЗ",
+            "control_work_mark" to "Контрольная",
+            "lab_work_mark" to "Лаб. работа",
+            "practical_work_mark" to "Практика",
+            "final_work_mark" to "Итоговая"
+        )
+        // Detect whether the student's group uses a 5-point or 12-point scale.
+        var maxObserved = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            for ((field, _) in markFields) {
+                if (!o.isNull(field)) {
+                    val v = o.optInt(field, -1)
+                    if (v > maxObserved) maxObserved = v
+                }
+            }
+        }
+        val detectedMaxScale = if (maxObserved in 1..5) 5 else 12
+
         val result = mutableListOf<GradeRecord>()
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
@@ -425,7 +481,7 @@ object MsApiParser {
             val teacher = o.optString("teacher_name", "")
             val theme = o.optString("lesson_theme").takeIf { it.isNotBlank() && it != "null" }
 
-            fun addIfPresent(field: String, label: String) {
+            for ((field, label) in markFields) {
                 if (!o.isNull(field)) {
                     val v = o.optInt(field, -1)
                     if (v > 0) {
@@ -435,19 +491,13 @@ object MsApiParser {
                             subject = subject,
                             type = label,
                             value = v,
-                            maxValue = if (v <= 5) 5 else 12,
+                            maxValue = detectedMaxScale,
                             teacherName = teacher,
                             comment = theme
                         )
                     }
                 }
             }
-            addIfPresent("class_work_mark", "На паре")
-            addIfPresent("home_work_mark", "ДЗ")
-            addIfPresent("control_work_mark", "Контрольная")
-            addIfPresent("lab_work_mark", "Лаб. работа")
-            addIfPresent("practical_work_mark", "Практика")
-            addIfPresent("final_work_mark", "Итоговая")
         }
         return result.sortedByDescending { it.date }
     }

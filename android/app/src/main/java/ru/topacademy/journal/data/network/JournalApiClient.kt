@@ -17,6 +17,8 @@ data class AuthResult(
 
 interface JournalApiClient {
     suspend fun login(username: String, password: String): Result<AuthResult>
+    suspend fun refreshToken(refreshToken: String): Result<AuthResult> =
+        Result.failure(UnsupportedOperationException("Refresh not supported"))
     suspend fun getProfile(token: String): Result<StudentProfile>
     suspend fun getSchedule(token: String, dateStart: String, dateEnd: String): Result<List<StudentLesson>>
     suspend fun getHomework(token: String): Result<List<HomeworkItem>>
